@@ -4,8 +4,10 @@
 [Home Assistant Core 2026.11.2 TP-Link Smart Home](https://github.com/home-assistant/core/tree/2026.11.2/homeassistant/components/tplink)，
 保留原集成的配置流程、设备平台、服务和默认轮询逻辑。TPAP 支持来自
 [python-kasa PR #1592](https://github.com/python-kasa/python-kasa/pull/1592)，
-使用本地 `tpap-custom` 的提交 `df229a7aae8d56f71e4dd85382e9b3b3377c9786`。
-依赖位于自定义集成的命名空间内，可与官方 `tplink` 并存。
+以来自上游的代码提供。依赖位于自定义集成的命名空间内，可与官方 `tplink` 并存。
+
+<!-- tpap-release-source -->
+<!-- /tpap-release-source -->
 
 ## 从 Marketplace 安装
 
@@ -40,6 +42,20 @@
    搜索 **TP-Link Smart Home (TPAP)**。建议先手动输入一台 TPAP 设备的 IP 测试。
    这个域名会创建自己的实体和设备记录。若同一设备已经在其他 TP-Link
    集成中配置，避免同时添加，以免出现重复实体和轮询。
+
+## 更新并发布
+
+需要 Python 3、Git、uv，以及对该 GitHub fork 有写入权限的账号。脚本会使用 `GH_TOKEN` 或 Git 凭据管理器登录 GitHub。在 `tpap-custom` 分支中的仓库根目录运行：
+
+```bash
+# 拉取上游稳定版和 TPAP PR，测试并打包，然后发布到 GitHub Releases。
+python3 devtools/release_tpap.py --publish
+
+# 预检更新和 ZIP，方便检查生成的内容。
+python3 devtools/release_tpap.py
+```
+
+脚本会输出独立的工作目录。遇到合并冲突时，在该目录解决冲突并完成合并提交，再运行 `python3 devtools/release_tpap.py --resume <工作目录> --publish`。发布前会校验 ZIP 的版本、内容、TPAP 导入以及 GitHub 返回的 SHA-256。
 
 ## 验证和许可证
 
