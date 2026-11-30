@@ -1,10 +1,9 @@
 # TP-Link Smart Home (TPAP)
 
-这个自定义集成的域名是 `tplink_tpap`。它基于树莓派当前的
+这个自定义集成的域名是 `tplink_tpap`。它基于
 [Home Assistant Core 2026.11.2 TP-Link Smart Home](https://github.com/home-assistant/core/tree/2026.11.2/homeassistant/components/tplink)，
 保留原集成的配置流程、设备平台、服务和默认轮询逻辑。TPAP 支持来自
-[python-kasa PR #1592](https://github.com/python-kasa/python-kasa/pull/1592)，
-以来自上游的代码提供。依赖位于自定义集成的命名空间内，可与官方 `tplink` 并存。
+[python-kasa PR #1592](https://github.com/python-kasa/python-kasa/pull/1592)。依赖位于自定义集成的命名空间内，可与官方 `tplink` 并存。
 
 <!-- tpap-release-source -->
 依赖基于 python-kasa `0.13.0` 和 TPAP PR #1592 的提交 `8aa83923ee875a3b7e71c50e614af4f4b1ef7ba8`。
@@ -20,22 +19,22 @@
 
 ## 手动安装到树莓派
 
-1. 从 `ha-tplink-tpap` 分支打包集成，再把 ZIP 传到 Pi 的 SSH 用户主目录。已有安装 ZIP 时，可以直接运行第二条命令。
+1. 从 [GitHub Releases](https://github.com/lingchen4/python-kasa/releases/latest) 下载 `tplink_tpap.zip`，然后传到树莓派：
 
    ```bash
-   git archive --format=zip --output=ha-tplink-tpap.zip HEAD custom_components/tplink_tpap
-   scp ha-tplink-tpap.zip dukchen@pi:~/
+   # 把发布包复制到 Pi 的 SSH 用户主目录。
+   scp tplink_tpap.zip dukchen@pi:~/
    ```
 
-2. 在 Pi 的 SSH 会话中执行。确认 `docker exec homeassistant hass --version`
-   显示 `2026.11.2`。以下命令只添加新的目录，发现同名目录时停止。
+2. 在 Pi 的 SSH 会话中执行。以下命令处理首次安装，发现同名目录时停止：
 
    ```bash
+   # 解压发布包到临时目录，复制集成文件后重启 Home Assistant。
    kasa_unpack=$(mktemp -d) &&
-   python3 -m zipfile -e "$HOME/ha-tplink-tpap.zip" "$kasa_unpack" &&
+   python3 -m zipfile -e "$HOME/tplink_tpap.zip" "$kasa_unpack" &&
    sudo test ! -e /home/pi/ha-config/custom_components/tplink_tpap &&
    sudo install -d /home/pi/ha-config/custom_components &&
-   sudo cp -R "$kasa_unpack/custom_components/tplink_tpap" /home/pi/ha-config/custom_components/ &&
+   sudo cp -R "$kasa_unpack" /home/pi/ha-config/custom_components/tplink_tpap &&
    docker restart homeassistant
    ```
 
@@ -61,8 +60,8 @@ python3 devtools/release_tpap.py
 ## 验证和许可证
 
 包内提供英文配置界面翻译。已检查 Python 语法、依赖命名空间隔离、
-TPAP 连接参数的序列化及 transport 选择。尚未在 Pi 的 HA 进程或真实
-设备上运行。上游 TPAP 实现可能以可逆编码保存认证数据，请把 HA
+TPAP 连接参数的序列化及 transport 选择。实际设备认证仍需在安装后验证。
+上游 TPAP 实现可能以可逆编码保存认证数据，请把 HA
 配置备份视为包含凭据。
 
 Home Assistant 源文件采用 Apache-2.0，python-kasa 源文件采用
