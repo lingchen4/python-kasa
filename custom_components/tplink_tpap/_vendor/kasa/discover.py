@@ -127,6 +127,7 @@ from custom_components.tplink_tpap._vendor.kasa.exceptions import (
     SmartErrorCode,
     TimeoutError,
     UnsupportedDeviceError,
+    UnsupportedEncryptionError,
 )
 from custom_components.tplink_tpap._vendor.kasa.iot.iotdevice import IotDevice, _extract_sys_info
 from custom_components.tplink_tpap._vendor.kasa.json import DataClassJSONMixin
@@ -139,9 +140,7 @@ from custom_components.tplink_tpap._vendor.kasa.transports.xortransport import X
 
 _LOGGER = logging.getLogger(__name__)
 
-# How a device refuses a TPAP login (-2203 is its answer to a wrong password)
-# or reports a lockout. Another TPAP attempt would be refused too, and would
-# count toward the lockout.
+# Stop trying TPAP candidates if the device refuses the login or reports a lockout.
 _TPAP_LOGIN_REFUSED = {
     SmartErrorCode.STAT_ACCESS_ERROR,
     SmartErrorCode.DEVICE_BLOCKED,
@@ -631,10 +630,12 @@ class Discover:
         http_client: ClientSession | None = None,
         on_attempt: OnConnectAttemptCallable | None = None,
     ) -> Device | None:
-        """Try to connect directly to a device with all possible parameters.
+        """Try to connect directly with parameters that can be inferred.
 
         This method can be used when udp is not working due to network issues.
-        After succesfully connecting use the device config and
+        TPAP candidates try to read their settings before login. Camera TPAP
+        requires settings supplied by the caller or UDP discovery.
+        After successfully connecting use the device config and
         :meth:`Device.connect()` for future connections.
 
         :param host: Hostname of device to query
@@ -665,7 +666,12 @@ class Discover:
             for device_family in main_device_families
             for https in (True, False)
             for login_version in (None, 2)
-            if (
+            if not (
+                encrypt is DeviceEncryptionType.Tpap
+                and device_family
+                in {Device.Family.SmartIpCamera, Device.Family.IotIpCamera}
+            )
+            and (
                 conn_params := DeviceConnectionParameters(
                     device_family=device_family,
                     encryption_type=encrypt,
@@ -694,11 +700,9 @@ class Discover:
         for key, val in candidates.items():
             prot, config = val
             encryption = config.connection_type.encryption_type
-            is_tpap = encryption is Device.EncryptionType.Tpap
+            is_tpap = encryption is DeviceEncryptionType.Tpap
             try:
                 if tpap_refused and is_tpap:
-                    # A device that refused the credentials over TPAP would
-                    # count each further attempt toward its lockout
                     continue
                 _LOGGER.debug("Trying to connect with %s", prot.__class__.__name__)
                 dev = await _connect(config, prot)
@@ -875,11 +879,13 @@ class Discover:
             )
 
         if encrypt_type not in {e.value for e in DeviceEncryptionType}:
-            raise UnsupportedDeviceError(
+            raise UnsupportedEncryptionError(
                 f"Device {discovery_result.ip} ({type_}) uses unsupported "
-                f"encryption type {encrypt_type}",
+                f"encryption type {encrypt_type}, enabling third-party "
+                "compatibility in the official app may help",
                 discovery_result=discovery_result.to_dict(),
                 host=discovery_result.ip,
+                encryption_type=encrypt_type,
             )
         return DeviceConnectionParameters.from_values(
             type_,

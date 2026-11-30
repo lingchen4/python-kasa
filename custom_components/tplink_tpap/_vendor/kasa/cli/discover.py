@@ -14,6 +14,7 @@ from custom_components.tplink_tpap._vendor.kasa import (
     Device,
     Discover,
     UnsupportedDeviceError,
+    UnsupportedEncryptionError,
 )
 from custom_components.tplink_tpap._vendor.kasa.discover import (
     NEW_DISCOVERY_REDACTORS,
@@ -170,7 +171,11 @@ async def list(ctx: click.Context) -> DeviceDict:
 
     async def print_unsupported(unsupported_exception: UnsupportedDeviceError):
         if host := unsupported_exception.host:
-            echo(f"{host:<15} UNSUPPORTED DEVICE")
+            if isinstance(unsupported_exception, UnsupportedEncryptionError):
+                reason = f"ENCRYPTION {unsupported_exception.encryption_type}"
+                echo(f"{host:<15} UNSUPPORTED {reason}")
+            else:
+                echo(f"{host:<15} UNSUPPORTED DEVICE")
 
     echo(
         f"{'HOST':<15} {'MODEL':<9} {'DEVICE FAMILY':<20} {'ENCRYPT':<7} "
@@ -244,7 +249,8 @@ async def config(ctx: click.Context) -> DeviceDict:
     """Bypass udp discovery and try to show connection config for a device.
 
     Bypasses udp discovery and shows the parameters required to connect
-    directly to the device.
+    directly to the device. For TPAP cameras, use UDP discovery or connect
+    directly with --tpap.
     """
     params = ctx.find_root().params
     username = params["username"]
@@ -255,7 +261,6 @@ async def config(ctx: click.Context) -> DeviceDict:
 
     if not host:
         error("--host option must be supplied to discover config")
-
     credentials = Credentials(username, password) if username and password else None
 
     host_port = host + (f":{port}" if port else "")
@@ -283,7 +288,10 @@ async def config(ctx: click.Context) -> DeviceDict:
         )
         return {host: dev}
     else:
-        error(f"Unable to connect to {host}")
+        error(
+            f"Unable to connect to {host}. Try UDP discovery or use "
+            "--tpap with a direct command."
+        )
 
 
 def _echo_dictionary(discovery_info: dict) -> None:

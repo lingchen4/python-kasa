@@ -7,6 +7,7 @@
 以来自上游的代码提供。依赖位于自定义集成的命名空间内，可与官方 `tplink` 并存。
 
 <!-- tpap-release-source -->
+依赖基于 python-kasa `0.13.0` 和 TPAP PR #1592 的提交 `8aa83923ee875a3b7e71c50e614af4f4b1ef7ba8`。
 <!-- /tpap-release-source -->
 
 ## 从 Marketplace 安装

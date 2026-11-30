@@ -33,6 +33,7 @@ from custom_components.tplink_tpap._vendor.kasa.exceptions import (
     KasaException,
     TimeoutError,
     UnsupportedDeviceError,
+    UnsupportedEncryptionError,
 )
 from custom_components.tplink_tpap._vendor.kasa.feature import Feature
 from custom_components.tplink_tpap._vendor.kasa.interfaces.light import HSV, ColorTempRange, Light, LightState
@@ -43,7 +44,7 @@ from custom_components.tplink_tpap._vendor.kasa.protocols.iotprotocol import _de
 from custom_components.tplink_tpap._vendor.kasa.smartcam.modules.camera import StreamResolution
 from custom_components.tplink_tpap._vendor.kasa.transports import BaseTransport
 
-__version__ = "0.12.0+tpap.df229a7"
+__version__ = "0.13.0+tpap.0.1.1"
 
 
 __all__ = [
@@ -70,6 +71,7 @@ __all__ = [
     "DeviceError",
     "DeviceUnavailableError",
     "UnsupportedDeviceError",
+    "UnsupportedEncryptionError",
     "TimeoutError",
     "Credentials",
     "DeviceConfig",
