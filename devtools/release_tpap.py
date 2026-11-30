@@ -29,13 +29,15 @@ VENDOR_NAMESPACE = "custom_components.tplink_tpap._vendor.kasa"
 
 
 def run(*args, cwd=None, capture=False, **kwargs):
-    result = subprocess.run(
+    """Run a release command without shell interpolation."""
+    result = subprocess.run(  # noqa: S603
         args, cwd=cwd, check=True, text=True, capture_output=capture, **kwargs
     )
     return result.stdout.strip() if capture else None
 
 
 def git(repo, *args, capture=False, **kwargs):
+    """Run Git in the isolated release worktree."""
     return run(
         "git",
         "-c",
@@ -50,6 +52,7 @@ def git(repo, *args, capture=False, **kwargs):
 
 
 def github(path, token=None, method="GET", payload=None, *, asset=None):
+    """Call the GitHub API or its release asset upload endpoint."""
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "tpap-release"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -61,9 +64,9 @@ def github(path, token=None, method="GET", payload=None, *, asset=None):
         url = API + path
         body = json.dumps(payload).encode() if payload is not None else None
         headers["Content-Type"] = "application/json"
-    request = Request(url, data=body, headers=headers, method=method)
+    request = Request(url, data=body, headers=headers, method=method)  # noqa: S310
     try:
-        with urlopen(request, timeout=60) as response:
+        with urlopen(request, timeout=60) as response:  # noqa: S310
             return json.load(response)
     except HTTPError as error:
         raise RuntimeError(
@@ -72,6 +75,7 @@ def github(path, token=None, method="GET", payload=None, *, asset=None):
 
 
 def get_token():
+    """Read a token without printing it or putting it on the command line."""
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if token:
         return token
@@ -90,6 +94,7 @@ def get_token():
 
 
 def checkout(root, resume):
+    """Pin upstream refs in a new worktree or open an existing release worktree."""
     repo = resume if resume else root / "python-kasa"
     print(f"Release worktree: {repo}", flush=True)
     if not resume:
@@ -134,6 +139,7 @@ def checkout(root, resume):
 
 
 def update_vendor(repo, upstream_tag, version):
+    """Copy tracked library sources into the integration's private namespace."""
     vendor = repo / COMPONENT / "_vendor"
     target = vendor / "kasa"
     files = git(repo, "ls-files", "kasa", capture=True).splitlines()
@@ -199,15 +205,27 @@ async def check():
         "SMART.KASASWITCH", "TPAP", tpap=config.TpapParameters(port=80, pake=[2])
     )
     params = config.DeviceConnectionParameters.from_dict(params.to_dict())
-    protocol = factory.get_protocol(config.DeviceConfig("192.0.2.1", connection_type=params))
+    device = config.DeviceConfig("192.0.2.1", connection_type=params)
+    protocol = factory.get_protocol(device)
     assert isinstance(protocol._transport, transport.TpapTransport)
     await protocol.close()
 
 asyncio.run(check())
 """
 
+ZIP_SMOKE = """
+import sys
+from zipfile import ZipFile
+
+with ZipFile(sys.argv[1]) as archive:
+    for name in archive.namelist():
+        if name.endswith(".py"):
+            compile(archive.read(name), name, "exec")
+"""
+
 
 def verify_and_pack(repo, root, version, python):
+    """Run tests and generate a reproducible Marketplace ZIP."""
     uv = ["uv", "run", "--locked"]
     if python:
         uv.extend(["--python", python])
@@ -215,7 +233,7 @@ def verify_and_pack(repo, root, version, python):
     log = root / "pytest.log"
     print(f"Running tests. Full output: {log}", flush=True)
     with log.open("w", encoding="utf-8") as output:
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603
             [*uv, "pytest", "-q", "-n", "4", "--disable-warnings"],
             cwd=repo,
             stdout=output,
@@ -245,13 +263,12 @@ def verify_and_pack(repo, root, version, python):
             or manifest["domain"] != "tplink_tpap"
         ):
             raise RuntimeError("The Marketplace ZIP failed validation.")
-        for name in archive.namelist():
-            if name.endswith(".py"):
-                compile(archive.read(name), name, "exec")
+    run(*uv, "python", "-c", ZIP_SMOKE, str(asset), cwd=repo)
     return asset
 
 
 def publish(repo, asset, version, tag, pr):
+    """Push the exact tested commit, verify the draft asset, and publish."""
     token = get_token()
     route = f"/repos/{FORK}/releases"
     if not github(f"/repos/{FORK}", token).get("permissions", {}).get("push"):
@@ -297,8 +314,10 @@ def publish(repo, asset, version, tag, pr):
                 "tag_name": release_tag,
                 "target_commitish": commit,
                 "name": f"TP-Link Smart Home (TPAP) {release_tag}",
-                "body": f"Includes python-kasa {tag} and TPAP PR #{PR} at {pr[:12]}.\n\n"
-                f"Marketplace asset: {ASSET}",
+                "body": (
+                    f"Includes python-kasa {tag} and TPAP PR #{PR} at {pr[:12]}.\n\n"
+                    f"Marketplace asset: {ASSET}"
+                ),
                 "draft": True,
             },
         )
@@ -332,6 +351,7 @@ def publish(repo, asset, version, tag, pr):
 
 
 def main():
+    """Update and package the integration, publishing only with explicit opt-in."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--publish", action="store_true", help="Push and publish after verification"
@@ -339,7 +359,9 @@ def main():
     parser.add_argument(
         "--resume", type=Path, help="Continue an existing release worktree"
     )
-    parser.add_argument("--python", help="Interpreter passed to uv, such as 3.14")
+    parser.add_argument(
+        "--python", default="3.14", help="Interpreter passed to uv (default: 3.14)"
+    )
     args = parser.parse_args()
     resume = args.resume.resolve() if args.resume else None
     root = resume.parent if resume else Path(tempfile.mkdtemp(prefix="tpap-release-"))
@@ -351,9 +373,7 @@ def main():
     git(repo, "merge", "--no-edit", tag)
     head = git(repo, "rev-parse", "HEAD", capture=True)
     if head == base:
-        print(
-            "The fork already includes the latest upstream release and TPAP pull request."
-        )
+        print("The fork already includes the latest upstream release and TPAP PR.")
         return
     previous = json.loads(git(repo, "show", f"{base}:{MANIFEST}", capture=True))[
         "version"
@@ -400,6 +420,4 @@ if __name__ == "__main__":
     try:
         main()
     except (RuntimeError, subprocess.CalledProcessError) as error:
-        sys.exit(
-            f"{error}\nResume the printed worktree with --resume PATH after resolving the issue."
-        )
+        sys.exit(f"{error}\nResume with --resume PATH after resolving the issue.")
