@@ -44,7 +44,7 @@ from custom_components.tplink_tpap._vendor.kasa.protocols.iotprotocol import _de
 from custom_components.tplink_tpap._vendor.kasa.smartcam.modules.camera import StreamResolution
 from custom_components.tplink_tpap._vendor.kasa.transports import BaseTransport
 
-__version__ = "0.13.0+tpap.0.1.1"
+__version__ = "0.13.0+tpap.0.1.2"
 
 
 __all__ = [

@@ -1,7 +1,9 @@
 """Config flow for TP-Link."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 import logging
+import re
 from typing import TYPE_CHECKING, Any, Self, cast, override
 
 from custom_components.tplink_tpap._vendor.kasa import (
@@ -14,10 +16,14 @@ from custom_components.tplink_tpap._vendor.kasa import (
     Module,
     TimeoutError,
 )
+from custom_components.tplink_tpap._vendor.kasa.deviceconfig import TpapParameters
+from custom_components.tplink_tpap._vendor.kasa.exceptions import SmartErrorCode
 import probatio
 
 from homeassistant.components import ffmpeg, stream
 from homeassistant.config_entries import (
+    SOURCE_DHCP,
+    SOURCE_INTEGRATION_DISCOVERY,
     SOURCE_REAUTH,
     SOURCE_RECONFIGURE,
     ConfigEntry,
@@ -78,6 +84,21 @@ STEP_CAMERA_AUTH_DATA_SCHEMA = probatio.Schema(
         probatio.Optional(probatio.Secret(CONF_PASSWORD)): str,
     }
 )
+
+
+def _is_hs200_aes(device: Device) -> bool:
+    """Recognize the HS200 discovery mode that can advertise unusable AES."""
+    config = device.config
+    params = config.connection_type
+    return (
+        params.encryption_type is Device.EncryptionType.Aes
+        and params.device_family is Device.Family.SmartKasaSwitch
+        and device.model == "HS200"
+        and not params.https
+        and params.login_version == 2
+        and params.http_port == 80
+        and config.port_override in (None, 80)
+    )
 
 
 class TPLinkConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -156,6 +177,14 @@ class TPLinkConfigFlow(ConfigFlow, domain=DOMAIN):
             ConfigEntryState.SETUP_RETRY,
         ):
             return None
+        stored = entry.data.get(CONF_CONNECTION_PARAMETERS) or {}
+        if (
+            device
+            and stored.get("encryption_type") == Device.EncryptionType.Tpap.value
+            and _is_hs200_aes(device)
+        ):
+            # Discovery can still update the address for the matching MAC.
+            device = None
         if updates := self._get_config_updates(entry, host, device):
             return self.async_update_reload_and_abort(
                 entry,
@@ -234,7 +263,7 @@ class TPLinkConfigFlow(ConfigFlow, domain=DOMAIN):
             credentials = Credentials(username, password)
             try:
                 device = await self._async_try_connect(
-                    self._discovered_device, credentials
+                    self._discovered_device, credentials, user_confirmed=True
                 )
             except AuthenticationError as ex:
                 errors[CONF_PASSWORD] = "invalid_auth"
@@ -708,13 +737,20 @@ class TPLinkConfigFlow(ConfigFlow, domain=DOMAIN):
             self._discovered_device.config.http_client = (
                 create_async_tplink_clientsession(self.hass)
             )
-        await self._discovered_device.update()
+        try:
+            await self._discovered_device.update()
+        except AuthenticationError as ex:
+            self._discovered_device = await self._async_retry_hs200_with_tpap(
+                self._discovered_device, ex
+            )
         return self._discovered_device
 
     async def _async_try_connect(
         self,
         discovered_device: Device,
         credentials: Credentials | None,
+        *,
+        user_confirmed: bool = False,
     ) -> Device:
         """Try to connect."""
         if self.source not in {SOURCE_RECONFIGURE, SOURCE_REAUTH}:
@@ -727,12 +763,58 @@ class TPLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         if config.uses_http:
             config.http_client = create_async_tplink_clientsession(self.hass)
 
-        self._discovered_device = await Device.connect(config=config)
+        try:
+            self._discovered_device = await Device.connect(config=config)
+        except AuthenticationError as ex:
+            self._discovered_device = await self._async_retry_hs200_with_tpap(
+                discovered_device, ex, user_confirmed=user_confirmed
+            )
         await self.async_set_unique_id(
             dr.format_mac(self._discovered_device.mac),
             raise_on_progress=False,
         )
         return self._discovered_device
+
+    async def _async_retry_hs200_with_tpap(
+        self, device: Device, error: AuthenticationError, *, user_confirmed: bool = False
+    ) -> Device:
+        """Retry the known HS200 AES handshake failure over TPAP once."""
+        if (
+            error.error_code is not SmartErrorCode.TRANSPORT_UNKNOWN_CREDENTIALS_ERROR
+            or not _is_hs200_aes(device)
+        ):
+            raise error
+        if (
+            self.source in {SOURCE_DHCP, SOURCE_INTEGRATION_DISCOVERY}
+            and not user_confirmed
+        ):
+            raise error
+
+        original = device.config
+        credentials = original.credentials
+        mac = dr.format_mac(device.mac)
+        if (
+            not credentials
+            or not credentials.username
+            or not credentials.password
+            or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac)
+        ):
+            raise error
+
+        params = replace(
+            original.connection_type,
+            encryption_type=Device.EncryptionType.Tpap,
+            tpap=TpapParameters(port=80, pake=[2], mac=mac),
+        )
+        config = replace(
+            original, connection_type=params, credentials_hash=None, aes_keys=None
+        )
+        await device.disconnect()
+        connected = await Device.connect(config=config)
+        if dr.format_mac(connected.mac) != mac:
+            await connected.disconnect()
+            raise KasaException("Unexpected device during HS200 TPAP connection")
+        return connected
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]

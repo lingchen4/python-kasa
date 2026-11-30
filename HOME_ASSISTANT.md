@@ -17,6 +17,9 @@
 3. 按提示重启 Pi 上的 Home Assistant，然后在 **设备与服务 → 添加集成**
    搜索 **TP-Link Smart Home (TPAP)**。
 
+从 `v0.1.2` 开始，添加通过 HTTP 80 端口通告 AES 的 HS200 时，如果握手返回
+`1003`，集成会用已提供的账号尝试一次 TPAP。验证成功后会保存 TPAP 参数。
+
 ## 手动安装到树莓派
 
 1. 从 [GitHub Releases](https://github.com/lingchen4/python-kasa/releases/latest) 下载 `tplink_tpap.zip`，然后传到树莓派：
