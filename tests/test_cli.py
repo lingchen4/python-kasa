@@ -13,6 +13,7 @@ from pytest_mock import MockerFixture
 
 from kasa import (
     AuthenticationError,
+    BaseProtocol,
     ColorTempRange,
     Credentials,
     Device,
@@ -21,6 +22,7 @@ from kasa import (
     EmeterStatus,
     KasaException,
     Module,
+    SmartProtocol,
 )
 from kasa.cli.common import _echo
 from kasa.cli.device import (
@@ -46,6 +48,7 @@ from kasa.cli.time import time
 from kasa.cli.usage import energy
 from kasa.cli.wifi import wifi
 from kasa.deviceconfig import (
+    DeviceConfig,
     DeviceEncryptionType,
     DeviceFamily,
     TpapParameters,
@@ -1570,6 +1573,40 @@ async def test_discover_config_invalid(
     )
     assert res.exit_code == 1
     assert "--target is not a valid option for single host discovery" in res.output
+
+
+async def test_discover_config_reports_tpap_without_udp(
+    mocker: MockerFixture, runner: CliRunner
+) -> None:
+    """Report direct-connect options for a TPAP device found by probing."""
+    host = "127.0.0.1"
+
+    async def connect(config: DeviceConfig, protocol: BaseProtocol) -> Device:
+        cp = config.connection_type
+        if (
+            cp.encryption_type is DeviceEncryptionType.Tpap
+            and cp.device_family is DeviceFamily.SmartTapoPlug
+            and not cp.https
+        ):
+            assert cp.tpap is None
+            assert isinstance(protocol, SmartProtocol)
+            return SmartDevice(host=config.host, protocol=protocol)
+        raise KasaException("unsupported connection")
+
+    mocker.patch("kasa.device_factory._connect", side_effect=connect)
+    discover = mocker.patch.object(Discover, "discover")
+    discover_single = mocker.patch.object(Discover, "discover_single")
+
+    res = await runner.invoke(
+        cli, ["--host", host, "discover", "config"], catch_exceptions=False
+    )
+
+    assert res.exit_code == 0, res.output
+    assert (
+        "--device-family SMART.TAPOPLUG --encrypt-type TPAP --no-https"
+    ) in " ".join(res.output.split())
+    discover.assert_not_called()
+    discover_single.assert_not_called()
 
 
 def test_echo_strips_rich_tags_without_rich(monkeypatch, capsys):
